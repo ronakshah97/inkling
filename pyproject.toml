@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "inkling"
+version = "0.1.0"
+description = "A handwritten E-ink wall calendar for Raspberry Pi with two-way Google Calendar sync"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+  "pillow>=10",
+]
+
+[project.optional-dependencies]
+# Desktop / Pi monitor simulator window
+sim = ["pygame>=2.5"]
+# Huion (or any EMR) pen tablet on Linux
+pen = ["evdev>=1.7"]
+# Two-way Google Calendar sync
+google = [
+  "google-api-python-client>=2.100",
+  "google-auth-oauthlib>=1.2",
+]
+# Cloud handwriting recognition (used when on-device recognition is unsure)
+cloud = ["anthropic>=0.70", "pydantic>=2"]
+# On-device handwriting recognition (TrOCR); heavy, install on the Pi only
+local = ["transformers>=4.40", "torch>=2.2"]
+dev = ["pytest>=8"]
+all = ["inkling[sim,pen,google,cloud,dev]"]
+
+[project.scripts]
+inkling = "inkling.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["inkling*"]
+
+[tool.setuptools.package-data]
+inkling = ["assets/fonts/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.egg-info/
+*.db
+google-token.json
+google-client.json
+client_secret*.json
+.env
+frames/
+screens/
+.pytest_cache/
