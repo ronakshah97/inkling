@@ -26,7 +26,7 @@ google = [
 # Cloud handwriting recognition (used when on-device recognition is unsure)
 cloud = ["anthropic>=0.70", "pydantic>=2"]
 # On-device handwriting recognition (TrOCR); heavy, install on the Pi only
-local = ["transformers>=4.40", "torch>=2.2"]
+local = ["transformers>=4.40", "torch>=2.2", "sentencepiece"]
 dev = ["pytest>=8"]
 all = ["inkling[sim,pen,google,cloud,dev]"]
 

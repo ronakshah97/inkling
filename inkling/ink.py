@@ -173,7 +173,28 @@ class InkPage:
             else:
                 x0, y0, x1, y1 = s.bbox()
                 bands.append({"top": y0, "bottom": y1, "strokes": [s]})
-        bands.sort(key=lambda b: b["top"])
+        # A band that sits mostly inside another (a descender or a loose piece
+        # of a letter) belongs to it. Lines that merely touch stay apart.
+        def extent(b):
+            boxes = [s.bbox() for s in b["strokes"]]
+            return min(x[1] for x in boxes), max(x[3] for x in boxes)
+
+        merged = True
+        while merged and len(bands) > 1:
+            merged = False
+            for i, a in enumerate(bands):
+                for b in bands[i + 1:]:
+                    (at, ab), (bt, bb) = extent(a), extent(b)
+                    overlap = min(ab, bb) - max(at, bt)
+                    if overlap > 0.5 * max(1.0, min(ab - at, bb - bt)):
+                        a["strokes"].extend(b["strokes"])
+                        a["top"], a["bottom"] = min(at, bt), max(ab, bb)
+                        bands.remove(b)
+                        merged = True
+                        break
+                if merged:
+                    break
+        bands.sort(key=lambda b: extent(b)[0])
         return [sorted(b["strokes"], key=lambda s: s.bbox()[0]) for b in bands]
 
     # ---- rendering ------------------------------------------------------------

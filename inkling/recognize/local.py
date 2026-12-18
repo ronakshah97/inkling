@@ -18,10 +18,14 @@ import threading
 
 from ..ink import InkPage
 from .base import LineResult, Recognition, RecognitionError
+from .tidy import tidy_line
 
 log = logging.getLogger(__name__)
 
 DEFAULT_MODEL = "microsoft/trocr-small-handwritten"
+# Confidence given to a line whose time still looks wrong after tidying, so the
+# hybrid recognizer sends it to the cloud.
+SUSPICIOUS_CONFIDENCE = 0.5
 
 
 class TrOCRRecognizer:
@@ -93,8 +97,12 @@ class TrOCRRecognizer:
         texts = [t.strip() for t in processor.batch_decode(out.sequences, skip_special_tokens=True)]
         scores = getattr(out, "sequences_scores", None)
         conf = math.exp(float(scores[0])) if scores is not None else 0.5
+        best, suspicious = tidy_line(texts[0]) if texts else ("", False)
+        if suspicious:
+            conf = min(conf, SUSPICIOUS_CONFIDENCE)
         alternates = []
         for t in texts[1:]:
-            if t and t != texts[0] and t not in alternates:
+            t = tidy_line(t)[0] if t else t
+            if t and t != best and t not in alternates:
                 alternates.append(t)
-        return LineResult(texts[0], max(0.0, min(1.0, conf)), tuple(alternates[:2]))
+        return LineResult(best, max(0.0, min(1.0, conf)), tuple(alternates[:2]))
