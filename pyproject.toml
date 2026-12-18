@@ -38,7 +38,7 @@ inkling = "inkling.__main__:main"
 include = ["inkling*"]
 
 [tool.setuptools.package-data]
-inkling = ["assets/fonts/*"]
+inkling = ["assets/fonts/*", "display/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

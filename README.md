@@ -60,6 +60,9 @@ inkling run --recognizer demo --no-sync   # mouse = pen; type what you wrote in 
 inkling screens                           # save every screen as a PNG
 ```
 
+To try it on an iPad, run `inkling run --display web` and open the printed link in Safari
+(see docs/setup.md).
+
 ## Tests
 
 ```bash

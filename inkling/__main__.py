@@ -48,6 +48,10 @@ def cmd_run(args) -> int:
 
         display = PygameDisplay(settings.width, settings.height, scale=args.scale,
                                 simulate_timing=not args.no_eink_timing)
+    elif args.display == "web":
+        from .display.web import WebDisplay
+
+        display = WebDisplay(settings.width, settings.height, port=args.port)
     elif args.display == "png":
         from .display.png import PngDisplay
 
@@ -58,6 +62,12 @@ def cmd_run(args) -> int:
     sync = None if args.no_sync else make_sync(settings, store)
     app = App(settings, store, display, make_recognizer(args.recognizer or settings.recognizer, settings),
               sync=sync)
+    if args.display == "web":
+        display.attach(app)
+        print("\nInkling is running. On your iPad (same Wi-Fi), open:\n")
+        for u in display.urls():
+            print("   ", u)
+        print("\nKeep this window open. Press Ctrl+C here to stop.\n", flush=True)
     polls = []
     if hasattr(display, "poll"):
         polls.append(display.poll)
@@ -72,6 +82,8 @@ def cmd_run(args) -> int:
         sync.start()
     try:
         app.run(polls)
+    except KeyboardInterrupt:
+        pass
     finally:
         display.close()
         if sync is not None:
@@ -137,7 +149,9 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     r = sub.add_parser("run", help="start the calendar")
-    r.add_argument("--display", choices=["sim", "png", "modos"], default="sim")
+    r.add_argument("--display", choices=["sim", "png", "web", "modos"], default="sim",
+                   help="sim: window on this computer; web: a tablet's browser on the same network")
+    r.add_argument("--port", type=int, default=8080, help="port for --display web")
     r.add_argument("--input", choices=["mouse", "huion"], default="mouse",
                    help="mouse works in the simulator window; huion reads the pen tablet")
     r.add_argument("--recognizer", choices=["hybrid", "local", "cloud", "demo"])

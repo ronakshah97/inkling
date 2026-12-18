@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Inkling</title>
+<style>
+html,body{margin:0;height:100%;background:#2b2b2b;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none}
+#box{position:absolute;background:#fff;box-shadow:0 0 0 1px #000}
+#box img,#box canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#box canvas{touch-action:none}
+#note{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);font:14px/1.3 -apple-system,system-ui,sans-serif;color:#ddd;background:#000a;padding:6px 12px;border-radius:14px;pointer-events:none;transition:opacity .4s}
+#flash{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="box"><img id="frame" alt="Inkling calendar screen"><canvas id="ink"></canvas><div id="flash"></div></div>
+<div id="note">Connecting to Inkling…</div>
+<script>
+{
+const W=__W__,H=__H__,key=new URLSearchParams(location.search).get("k")||"";
+const box=document.getElementById("box"),img=document.getElementById("frame"),cv=document.getElementById("ink"),note=document.getElementById("note");
+const ctx=cv.getContext("2d");
+let scale=1,ver=0,inkRect=null,penSeen=false,active=null,seq=0,sentSeq=0,queue=[],sending=false;
+const echo=[];  // strokes drawn locally, kept until a frame that includes them arrives
+function fit(){
+  const vw=innerWidth,vh=innerHeight;scale=Math.min(vw/W,vh/H);
+  const w=W*scale,h=H*scale;Object.assign(box.style,{width:w+"px",height:h+"px",left:(vw-w)/2+"px",top:(vh-h)/2+"px"});
+  const dpr=devicePixelRatio||1;cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);ctx.setTransform(dpr*scale,0,0,dpr*scale,0,0);redraw()}
+addEventListener("resize",fit);fit();
+function say(t,stay){note.textContent=t;note.style.opacity=1;clearTimeout(say.t);if(!stay)say.t=setTimeout(()=>note.style.opacity=0,2500)}
+const width=(p)=>2.2+3.6*p;
+function seg(a,b){ctx.strokeStyle="#000";ctx.lineCap="round";ctx.lineWidth=width((a[3]+b[3])/2);ctx.beginPath();ctx.moveTo(a[1],a[2]);ctx.lineTo(b[1],b[2]);ctx.stroke()}
+function redraw(){ctx.clearRect(0,0,W,H);for(const s of echo)for(let i=1;i<s.pts.length;i++)seg(s.pts[i-1],s.pts[i])}
+const inInk=(x,y)=>inkRect&&x>=inkRect[0]&&x<inkRect[2]&&y>=inkRect[1]&&y<inkRect[3];
+function toPanel(e){const r=box.getBoundingClientRect();return[(e.clientX-r.left)/scale,(e.clientY-r.top)/scale,e.pointerType==="pen"?(e.pressure||.5):.5]}
+function push(ph,x,y,p,stroke){queue.push({ev:[ph,Math.round(x*10)/10,Math.round(y*10)/10,Math.round(p*100)/100,0],stroke});flush()}
+async function flush(){
+  if(sending||!queue.length)return;sending=true;
+  const batch=queue;queue=[];const s=++seq;
+  for(const q of batch)if(q.ev[0]==="u"&&q.stroke)q.stroke.seq=s;  // a frame with seq>=s includes this stroke
+  try{await fetch(`/input?k=${encodeURIComponent(key)}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({s,e:batch.map(q=>q.ev)})});sentSeq=s}
+  catch(e){say("Lost the connection to Inkling. Is it still running?",true)}
+  sending=false;if(queue.length)setTimeout(flush,0)}
+cv.addEventListener("pointerdown",e=>{
+  if(e.pointerType==="pen")penSeen=true;
+  if(penSeen&&e.pointerType==="touch")return;  // the Pencil is in use: ignore your palm
+  e.preventDefault();cv.setPointerCapture(e.pointerId);
+  const [x,y,p]=toPanel(e);active={id:e.pointerId,pts:[["d",x,y,p]],ink:inInk(x,y),seq:Infinity};
+  if(active.ink)echo.push(active);
+  push("d",x,y,p)});
+cv.addEventListener("pointermove",e=>{
+  if(!active||e.pointerId!==active.id)return;e.preventDefault();
+  for(const ev of (e.getCoalescedEvents?e.getCoalescedEvents():[e])){
+    const [x,y,p]=toPanel(ev);const a=active.pts[active.pts.length-1];if(Math.hypot(x-a[1],y-a[2])<1.2)continue;
+    const b=["m",x,y,p];active.pts.push(b);if(active.ink)seg(a,b);push("m",x,y,p)}});
+function up(e){if(!active||e.pointerId!==active.id)return;const [x,y]=toPanel(e);push("u",x,y,0,active);active=null}
+cv.addEventListener("pointerup",up);cv.addEventListener("pointercancel",up);
+async function poll(){
+  for(;;){
+    try{
+      const r=await fetch(`/frame?k=${encodeURIComponent(key)}&v=${ver}`,{cache:"no-store"});
+      if(r.status===403){say("This link's key is wrong. Use the link shown where Inkling is running.",true);return}
+      const v=+r.headers.get("X-Version");if(v===ver)continue;
+      const got=+r.headers.get("X-Seq");const ink=r.headers.get("X-Ink");inkRect=ink?ink.split(",").map(Number):null;
+      const blob=await r.blob();const url=URL.createObjectURL(blob);
+      await new Promise(ok=>{img.onload=ok;img.onerror=ok;img.src=url});setTimeout(()=>URL.revokeObjectURL(url),1000);
+      if(ver===0)say("Connected. Write with Apple Pencil; tap buttons with it too.");
+      ver=v;
+      for(let i=echo.length-1;i>=0;i--)if(echo[i]!==active&&echo[i].seq<=got)echo.splice(i,1);
+      redraw();
+    }catch(e){say("Can't reach Inkling. Check it's running and the iPad is on the same Wi-Fi.",true);await new Promise(r=>setTimeout(r,2000))}
+  }}
+poll();
+}
+</script>
+</body>
+</html>

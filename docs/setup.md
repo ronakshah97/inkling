@@ -175,6 +175,18 @@ After it's in, re-run `inkling calibrate` with the tablet mounted behind the pan
 
 ---
 
+## Try it on an iPad or other tablet
+
+Inkling can show its screens in a tablet's web browser, with the pen
+strokes sent back to the same recognizer, review screen and Google sync:
+
+    inkling run --display web            # add --port 8090 to change the port
+
+It prints a link such as `http://192.168.1.20:8080/?k=...`. Open it in
+Safari on a tablet on the same Wi-Fi and write with the pen. The `k=` part
+is a random key made each run; without it the page is refused. On Windows,
+allow Python on private networks when the firewall asks.
+
 ## Useful commands
 
 | Command | What it does |

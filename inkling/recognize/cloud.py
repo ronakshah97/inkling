@@ -113,6 +113,8 @@ class ClaudeRecognizer:
             )
         except api_errors as e:
             raise RecognitionError(f"Cloud recognition failed: {e}") from e
+        except Exception as e:  # no credentials, network trouble, SDK errors
+            raise RecognitionError(f"Cloud recognition unavailable: {e}") from e
 
         if getattr(resp, "stop_reason", None) == "refusal":
             raise RecognitionError("Cloud recognizer declined the request")
