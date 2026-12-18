@@ -1,5 +1,10 @@
 from datetime import date, datetime, timedelta, timezone
 
+import pytest
+
+pytest.importorskip("googleapiclient")
+pytest.importorskip("httplib2")
+
 from inkling.model import Event
 from inkling.store import EventStore
 from inkling.sync.google import GoogleSync, event_to_google, google_to_event
