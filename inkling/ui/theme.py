@@ -18,6 +18,28 @@ DARK_GRAY = 0x55  # helper text
 LIGHT = 0xDD      # light fills
 
 
+class S:
+    """The "Paper planner" look: serif type, thin gray rules, dark-gray accents."""
+    radius_k = 0.5      # corner radius multiplier
+    outline_w = 1.2     # box outline width (design px)
+    grid = GRAY         # calendar grid lines
+    grid_w = 1
+    rule = 1.5          # line under the header
+    rule2 = 1           # line under weekday names / day headers
+    bar = DARK_GRAY     # multi-day bars
+    bar_text = WHITE
+    primary = 0x33      # filled buttons and the active toggle
+    accent = DARK_GRAY  # mark beside events in lists
+
+
+REGULAR = "IBMPlexSerif-Regular.ttf"
+BOLD = "IBMPlexSerif-SemiBold.ttf"
+DISPLAY = "DMSerifDisplay-Regular.ttf"   # titles and big numbers
+DISPLAY_MIN = 44                          # bold sizes from here up use DISPLAY
+DISPLAY_SCALE = 1.12
+TEXT_SCALE = 0.98
+
+
 @dataclass(frozen=True)
 class Scale:
     width: int = 1872
@@ -32,14 +54,15 @@ class Scale:
         return round(v * self.s)
 
 
-def _font_path(bold: bool) -> str:
-    name = "AtkinsonHyperlegible-Bold.ttf" if bold else "AtkinsonHyperlegible-Regular.ttf"
+def _font_path(name: str) -> str:
     return str(resources.files("inkling") / "assets" / "fonts" / name)
 
 
-@lru_cache(maxsize=64)
+@lru_cache(maxsize=128)
 def font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
-    return ImageFont.truetype(_font_path(bold), size)
+    if bold and size >= DISPLAY_MIN:
+        return ImageFont.truetype(_font_path(DISPLAY), max(1, round(size * DISPLAY_SCALE)))
+    return ImageFont.truetype(_font_path(BOLD if bold else REGULAR), max(1, round(size * TEXT_SCALE)))
 
 
 def text_width(f: ImageFont.FreeTypeFont, s: str) -> float:

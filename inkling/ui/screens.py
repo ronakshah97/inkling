@@ -16,7 +16,7 @@ from ..ink import InkPage, draw_stroke
 from ..model import Event
 from ..timeparse import format_days, format_range, format_short_time, format_time
 from .state import Draft, Hit, Tool, UIState, View
-from .theme import (BLACK, DARK_GRAY, GRAY, LIGHT, WHITE, Scale, chevron, ellipsize,
+from .theme import (S, BLACK, DARK_GRAY, GRAY, LIGHT, WHITE, Scale, chevron, ellipsize,
                     font, new_canvas, pen_icon, text_width, wrap)
 
 DOW = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
@@ -43,8 +43,15 @@ def month_grid(year: int, month: int, week_start: int) -> list[list[date]]:
 
 # ---------------------------------------------------------------- shared pieces
 def _box(d: ImageDraw.ImageDraw, rect, sc: Scale, fill=WHITE, outline=BLACK, width=None, radius=12):
-    d.rounded_rectangle(rect, radius=sc.u(radius), fill=fill, outline=outline,
-                        width=width if width is not None else sc.u(2))
+    if fill == BLACK:
+        fill = S.primary
+    d.rounded_rectangle(rect, radius=sc.u(radius * S.radius_k), fill=fill, outline=outline if fill != S.primary else S.primary,
+                        width=width if width is not None else sc.u(S.outline_w))
+
+
+def _card(d, rect, sc):
+    """An event in a list: no box, just a slim mark down its left edge."""
+    d.rectangle((rect[0], rect[1], rect[0] + sc.u(4), rect[3]), fill=S.accent)
 
 
 def _button(d, sc: Scale, rect, label: str, hits: list[Hit], action: str, arg=None,
@@ -73,6 +80,7 @@ def _header(img, d, sc: Scale, st: UIState, title: str, hits: list[Hit], toggle:
     H = u(96)
     by = (H - u(64)) // 2
     x = u(24)
+    TITLE = BLACK
     if back:
         f = font(u(22))
         w = int(text_width(f, back)) + u(64)
@@ -87,7 +95,7 @@ def _header(img, d, sc: Scale, st: UIState, title: str, hits: list[Hit], toggle:
         x += u(64) + u(16)
         ft = font(u(36 if len(title) < 16 else 32), True)
         d.text((x + u(title_w) / 2, H / 2), ellipsize(ft, title, u(title_w)), font=ft,
-               fill=BLACK, anchor="mm")
+               fill=TITLE, anchor="mm")
         x += u(title_w) + u(16)
         _icon_button(d, sc, x, by, False, hits, "next")
         x += u(64) + u(16)
@@ -100,7 +108,7 @@ def _header(img, d, sc: Scale, st: UIState, title: str, hits: list[Hit], toggle:
         x += u(64) + u(16)
         ft = font(u(34), True)
         d.text((x + u(title_w) / 2, H / 2), ellipsize(ft, title, u(title_w)), font=ft,
-               fill=BLACK, anchor="mm")
+               fill=TITLE, anchor="mm")
         x += u(title_w) + u(16)
         _icon_button(d, sc, x, by, False, hits, "next")
     right = sc.width - u(24)
@@ -112,7 +120,7 @@ def _header(img, d, sc: Scale, st: UIState, title: str, hits: list[Hit], toggle:
             r = (rect[0] + i * tw, rect[1], rect[0] + (i + 1) * tw, rect[3])
             active = st.view == view
             if active:
-                d.rounded_rectangle(r, radius=u(10), fill=BLACK)
+                d.rounded_rectangle(r, radius=u(10 * S.radius_k), fill=S.primary)
             f = font(u(22), active)
             d.text(((r[0] + r[2]) / 2, (r[1] + r[3]) / 2), label, font=f,
                    fill=WHITE if active else BLACK, anchor="mm")
@@ -121,7 +129,7 @@ def _header(img, d, sc: Scale, st: UIState, title: str, hits: list[Hit], toggle:
     if st.status:
         f = font(u(16))
         d.text((right, H / 2), st.status, font=f, fill=DARK_GRAY, anchor="rm")
-    d.line([(0, H - u(1.5)), (sc.width, H - u(1.5))], fill=BLACK, width=u(3))
+    d.line([(0, H - u(S.rule / 2)), (sc.width, H - u(S.rule / 2))], fill=BLACK, width=u(S.rule))
     return H
 
 
@@ -208,14 +216,15 @@ def _bar(d, sc: Scale, rect, title: str, fnt, starts: bool, ends: bool):
     """A black bar for a multi-day event; square ends where it continues."""
     x0, y0, x1, y1 = rect
     r = sc.u(6)
-    d.rounded_rectangle(rect, radius=r, fill=BLACK)
+    r = sc.u(6 * S.radius_k)
+    d.rounded_rectangle(rect, radius=r, fill=S.bar)
     if not starts:
-        d.rectangle((x0, y0, x0 + r, y1), fill=BLACK)
+        d.rectangle((x0, y0, x0 + r, y1), fill=S.bar)
     if not ends:
-        d.rectangle((x1 - r, y0, x1, y1), fill=BLACK)
+        d.rectangle((x1 - r, y0, x1, y1), fill=S.bar)
     label = title if starts else "… " + title
     d.text((x0 + sc.u(8), (y0 + y1) / 2), ellipsize(fnt, label, x1 - x0 - sc.u(16)), font=fnt,
-           fill=WHITE, anchor="lm")
+           fill=S.bar_text, anchor="lm")
 
 
 # ---------------------------------------------------------------- month
@@ -233,7 +242,7 @@ def render_month(sc: Scale, st: UIState, events_by_day: dict[date, list[Event]],
     for i, wd in enumerate(order):
         d.text((i * col_w + u(12), top + dow_h / 2), DOW[wd], font=fd, fill=BLACK, anchor="lm")
     top += dow_h
-    d.line([(0, top), (sc.width, top)], fill=BLACK, width=u(2))
+    d.line([(0, top), (sc.width, top)], fill=S.grid, width=u(S.rule2))
     weeks = month_grid(st.cursor.year, st.cursor.month, week_start)
     row_h = (sc.height - top) / len(weeks)
     fnum = font(u(22), True)
@@ -253,16 +262,18 @@ def render_month(sc: Scale, st: UIState, events_by_day: dict[date, list[Event]],
             x0, y0 = int(c * col_w), ry0
             x1, y1 = int((c + 1) * col_w), ry1
             if c < 6:
-                d.line([(x1, y0), (x1, y1)], fill=BLACK, width=1)
-            d.line([(x0, y1), (x1, y1)], fill=BLACK, width=1)
+                d.line([(x1, y0), (x1, y1)], fill=S.grid, width=S.grid_w)
+            d.line([(x0, y1), (x1, y1)], fill=S.grid, width=S.grid_w)
             pad = u(10)
             ny = y0 + u(8)
             label = str(day.day)
             in_month = day.month == st.cursor.month
             if day == st.today:
                 w = int(text_width(fnum, label)) + u(16)
-                d.rounded_rectangle((x0 + pad, ny, x0 + pad + w, ny + u(30)), radius=u(8), fill=BLACK)
-                d.text((x0 + pad + w / 2, ny + u(15)), label, font=fnum, fill=WHITE, anchor="mm")
+                r0 = u(19)
+                cx0, cy0 = x0 + pad + w / 2, ny + u(15)
+                d.ellipse((cx0 - r0, cy0 - r0, cx0 + r0, cy0 + r0), outline=BLACK, width=u(2.5))
+                d.text((cx0, cy0), label, font=fnum, fill=BLACK, anchor="mm")
             else:
                 d.text((x0 + pad, ny + u(15)), label, font=fnum if in_month else fnum_other,
                        fill=BLACK if in_month else DARK_GRAY, anchor="lm")
@@ -328,16 +339,16 @@ def render_week(sc: Scale, st: UIState, events_by_day: dict[date, list[Event]],
         day = start + timedelta(days=i)
         x0, x1 = int(i * col_w), int((i + 1) * col_w)
         if i < 6:
-            d.line([(x1, top), (x1, bottom)], fill=BLACK, width=1)
+            d.line([(x1, top), (x1, bottom)], fill=S.grid, width=S.grid_w)
         today = day == st.today
-        if today:
-            d.rectangle((x0, top, x1 - 1, top + head_h), fill=BLACK)
-        fg = WHITE if today else BLACK
+        if today:  # a heavy underline marks today's column
+            d.rectangle((x0, top + head_h - u(6), x1 - 1, top + head_h), fill=BLACK)
+        fg = BLACK
         dow = DOW[day.weekday()] + (" · TODAY" if today else "")
         d.text((x0 + u(12), top + u(12)), dow, font=fdow, fill=fg)
         d.text((x0 + u(12), top + u(32)), str(day.day), font=fnum, fill=fg)
         if not today:
-            d.line([(x0, top + head_h), (x1, top + head_h)], fill=BLACK, width=u(2))
+            d.line([(x0, top + head_h), (x1, top + head_h)], fill=S.grid, width=u(S.rule2))
         # Event cards
         y = top + head_h + u(12) + band_h
         pad = u(12)
@@ -355,7 +366,7 @@ def render_week(sc: Scale, st: UIState, events_by_day: dict[date, list[Event]],
             if y + card_h > bottom - (u(30) if remaining > 1 else u(8)):
                 d.text((x0 + pad, y), f"+{remaining} more", font=fmore, fill=BLACK)
                 break
-            _box(d, (x0 + pad, y, x1 - pad, y + card_h), sc, radius=10)
+            _card(d, (x0 + pad, y, x1 - pad, y + card_h), sc)
             d.text((x0 + pad + u(10), y + u(8)), t, font=ftime, fill=BLACK)
             ty = y + u(8) + u(22)
             for ln in lines:
@@ -421,7 +432,7 @@ def render_day(sc: Scale, st: UIState, events: list[Event], ink: InkPage,
             d.text((u(24), y), f"+{len(events) - k} more", font=ft, fill=BLACK)
             break
         rect = (u(24), y, px1 - u(24), y + h)
-        _box(d, rect, sc, radius=10)
+        _card(d, rect, sc)
         d.text((rect[0] + u(14), y + u(12)), t, font=ft, fill=BLACK)
         ty = y + u(12) + u(24)
         for ln in lines:
@@ -499,7 +510,7 @@ def render_review(sc: Scale, st: UIState, draft: Draft, ink: InkPage) -> tuple[I
     day = draft.day
     d.text((sc.width - u(24), H / 2), f"{DOW_LONG[day.weekday()]}, {day.strftime('%B')} {day.day}",
            font=font(u(16)), fill=BLACK, anchor="rm")
-    d.line([(0, H - u(1.5)), (sc.width, H - u(1.5))], fill=BLACK, width=u(3))
+    d.line([(0, H - u(S.rule / 2)), (sc.width, H - u(S.rule / 2))], fill=BLACK, width=u(S.rule))
 
     x0 = u(32)
     y = H + u(24)
