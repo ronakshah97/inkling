@@ -16,14 +16,16 @@ SAMPLE = [
     (8, "12:30p", 60, "Team lunch"),
     (9, "8:00a", 60, "Car service"),
     (10, "7:00p", 90, "Book club"),
-    (11, "10:00a", 45, "Haircut"), (11, "5:30p", 30, "Pick up parcel"),
+    (11, "10:00a", 45, "Haircut"), (11, "5:30p", 0, "Pick up parcel"),
     (12, None, 0, "Hike"),
+    (14, None, 3, "Grandma visiting"),
     (15, "9:00a", 120, "Quarterly review"),
     (17, "12:00p", 60, "Lunch with Sam"), (17, "6:30p", 60, "Piano lesson"),
     (19, "7:00p", 180, "Holiday party"),
     (22, "3:00p", 60, "Wrap gifts"),
     (24, "9:40a", 180, "Flight 218"), (24, "1:00p", 60, "Rental car"), (24, "7:00p", 60, "Dinner with family"),
     (25, None, 0, "Christmas"), (25, "4:00p", 180, "Family dinner"),
+    (26, None, 5, "Ski trip"),
     (31, "9:00p", 240, "New Year party"),
 ]
 
@@ -37,11 +39,12 @@ def _t(s: str) -> tuple[int, int]:
 
 def seed(store: EventStore, tz, year: int = 2026, month: int = 12) -> None:
     store.upsert_calendar(Calendar("primary", "Personal", primary=True))
+    # (day, start time or None for all day, minutes long (days for all day), title)
     for day, t, mins, title in SAMPLE:
         d = date(year, month, day)
         if t is None:
             s = datetime(d.year, d.month, d.day, tzinfo=tz)
-            store.upsert(Event(title, s, s + timedelta(days=1), all_day=True, dirty=False))
+            store.upsert(Event(title, s, s + timedelta(days=max(1, mins)), all_day=True, dirty=False))
         else:
             h, m = _t(t)
             s = datetime(d.year, d.month, d.day, h, m, tzinfo=tz)
@@ -85,13 +88,15 @@ def render_all(out: Path) -> list[Path]:
     rec = ScriptedRecognizer([Recognition((
         LineResult("Dentist 3pm", 0.9, ("Dentists 3pm",)),
         LineResult("bring insurance card", 0.6, (), {"insurance": ("insurance", "insurer")}),
-    ), "demo")])
+    ), "demo"), Recognition((LineResult("Vacation Dec 20-23", 0.9),), "demo")])
     disp = PngDisplay(settings.width, settings.height)
     app = App(settings, store, disp, rec, today=lambda: date(2026, 12, 11), background=False)
     app.tz = tz
     paths = []
 
     def snap(name):
+        if name != "6-month-after-save":
+            app.state.message = ""  # only show the "Saved" notice where it belongs
         app.render()
         p = out / f"{name}.png"
         disp.save(p)
@@ -99,7 +104,9 @@ def render_all(out: Path) -> list[Path]:
 
     snap("1-month")
     app.do("view", View.WEEK)
+    app.state.cursor = date(2026, 12, 15)  # a week with a multi-day event
     snap("2-week")
+    app.state.cursor = date(2026, 12, 11)
     app.do("view", View.MONTH)
     app.do("open_day", date(2026, 12, 17))
     snap("3-day-empty")
@@ -109,4 +116,12 @@ def render_all(out: Path) -> list[Path]:
     snap("5-review")
     app.do("save")
     snap("6-month-after-save")
+    app.do("open_day", date(2026, 12, 17))
+    scribble(app.ink, [(640, 330, 600, 12)])
+    app.do("convert")
+    snap("7-review-multi-day")
+    app.do("save")
+    app.do("view", View.WEEK)
+    app.state.cursor = date(2026, 12, 22)
+    snap("8-week-multi-day")
     return paths

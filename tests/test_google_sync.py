@@ -158,6 +158,13 @@ def test_conversion_round_trip():
     allday = Event("Trip", datetime(2026, 12, 17, tzinfo=TZ), datetime(2026, 12, 19, tzinfo=TZ), all_day=True)
     b = event_to_google(allday, None)
     assert b["start"] == {"date": "2026-12-17"} and b["end"] == {"date": "2026-12-19"}
+    back = google_to_event(dict(b, id="g2"), "me", TZ, False)
+    assert back.all_day and (back.end - back.start).days == 2
+    # A time with no length goes to Google with end == start, and comes back that way.
+    point = Event("Call mom", s, s)
+    b = event_to_google(point, None)
+    assert b["start"]["dateTime"] == b["end"]["dateTime"]
+    assert google_to_event(dict(b, id="g3"), "me", TZ, False).end == s
 
 
 def test_background_thread_runs_on_request():

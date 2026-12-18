@@ -9,6 +9,25 @@ handwriting, lets you check it, and saves it as text to Google Calendar.
 | ![Month view](docs/screenshots/1-month.png) | ![Week view](docs/screenshots/2-week.png) |
 | **Writing on a day** | **Checking what it read** |
 | ![Day page with writing](docs/screenshots/4-day-writing.png) | ![Review screen](docs/screenshots/5-review.png) |
+| **A multi-day event** | **Its review** |
+| ![Week with a vacation bar](docs/screenshots/8-week-multi-day.png) | ![Review of a multi-day event](docs/screenshots/7-review-multi-day.png) |
+
+## What you can write
+
+| You write | You get |
+| --- | --- |
+| `Dentist 3pm` | Dentist at 3:00 PM, with no set length |
+| `Lunch with Sam 12-1pm` | 12:00 – 1:00 PM |
+| `Dinner at 7` | 7:00 PM (1–7 with no am/pm means evening) |
+| `Pay rent` | An all-day event |
+| `Vacation Dec 20-27` | A bar across Dec 20 – 27 |
+| `Trip until Friday`, `Camp for 5 days`, `Visit 20th-27th` | A bar from the day you wrote on |
+| `Party Jan 3 at 7` | Moves it to Jan 3, 7:00 PM |
+| A second line | Becomes the note |
+
+On the review screen you can nudge the time or length, make it all day, or add
+and remove days. Set `default_event_minutes` in the config if you'd rather a
+single time got a length.
 
 ## How it works
 

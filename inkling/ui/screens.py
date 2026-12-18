@@ -14,7 +14,7 @@ from PIL import Image, ImageDraw
 
 from ..ink import InkPage, draw_stroke
 from ..model import Event
-from ..timeparse import format_range, format_short_time, format_time
+from ..timeparse import format_days, format_range, format_short_time, format_time
 from .state import Draft, Hit, Tool, UIState, View
 from .theme import (BLACK, DARK_GRAY, GRAY, LIGHT, WHITE, Scale, chevron, ellipsize,
                     font, new_canvas, pen_icon, text_width, wrap)
@@ -146,9 +146,81 @@ def _event_label(e: Event, short: bool) -> tuple[str, str]:
     return (format_short_time(e.start) if short else format_time(e.start)), e.title
 
 
+def span_days(e: Event, tz: tzinfo | None = None) -> tuple[date, date] | None:
+    """First and last day of an event that covers several days, else None.
+
+    All-day events spanning 2+ days count, and timed events lasting a day or
+    more. An overnight party (9pm-1am) stays a normal event.
+    """
+    tz = tz or e.start.tzinfo
+    s, en = e.start.astimezone(tz), e.end.astimezone(tz)
+    if e.all_day:
+        first, last = s.date(), (en - timedelta(days=1)).date()
+    else:
+        if en - s < timedelta(hours=24):
+            return None
+        first, last = s.date(), (en - timedelta(microseconds=1)).date()
+    return (first, last) if last > first else None
+
+
+def when_text(e: Event, tz: tzinfo | None = None) -> str:
+    """How an event's time reads in lists: "All day · Dec 20 – 27", "3:00 PM"."""
+    tz = tz or e.start.tzinfo
+    sp = span_days(e, tz)
+    if e.all_day:
+        return f"All day · {format_days(*sp)}" if sp else "All day"
+    return format_range(e.start.astimezone(tz), e.end.astimezone(tz))
+
+
+def place_spans(events_by_day: dict[date, list[Event]], days: list[date],
+                tz: tzinfo | None) -> list[tuple[Event, int, int, int, bool, bool]]:
+    """Lay multi-day events out as bars over ``days`` (one week row).
+
+    Returns (event, first column, last column, lane, starts here, ends here),
+    packing bars into as few lanes as possible.
+    """
+    seen: dict[str, tuple[Event, tuple[date, date]]] = {}
+    for dd in days:
+        for e in events_by_day.get(dd, []):
+            sp = span_days(e, tz)
+            if sp and e.id not in seen:
+                seen[e.id] = (e, sp)
+    items = sorted(seen.values(), key=lambda it: (it[1][0], -(it[1][1] - it[1][0]).days, it[0].title.lower()))
+    lane_end: list[int] = []
+    out = []
+    for e, (first, last) in items:
+        c0 = max(0, (first - days[0]).days)
+        c1 = min(len(days) - 1, (last - days[0]).days)
+        if c1 < c0:
+            continue
+        for lane, end in enumerate(lane_end):
+            if end < c0:
+                lane_end[lane] = c1
+                break
+        else:
+            lane = len(lane_end)
+            lane_end.append(c1)
+        out.append((e, c0, c1, lane, first >= days[0], last <= days[-1]))
+    return out
+
+
+def _bar(d, sc: Scale, rect, title: str, fnt, starts: bool, ends: bool):
+    """A black bar for a multi-day event; square ends where it continues."""
+    x0, y0, x1, y1 = rect
+    r = sc.u(6)
+    d.rounded_rectangle(rect, radius=r, fill=BLACK)
+    if not starts:
+        d.rectangle((x0, y0, x0 + r, y1), fill=BLACK)
+    if not ends:
+        d.rectangle((x1 - r, y0, x1, y1), fill=BLACK)
+    label = title if starts else "… " + title
+    d.text((x0 + sc.u(8), (y0 + y1) / 2), ellipsize(fnt, label, x1 - x0 - sc.u(16)), font=fnt,
+           fill=WHITE, anchor="lm")
+
+
 # ---------------------------------------------------------------- month
 def render_month(sc: Scale, st: UIState, events_by_day: dict[date, list[Event]],
-                 week_start: int) -> tuple[Image.Image, list[Hit]]:
+                 week_start: int, tz: tzinfo | None = None) -> tuple[Image.Image, list[Hit]]:
     u = sc.u
     img, d = new_canvas(sc)
     hits: list[Hit] = []
@@ -171,9 +243,15 @@ def render_month(sc: Scale, st: UIState, events_by_day: dict[date, list[Event]],
     fmore = font(u(14), True)
     line_h = u(20) + u(4)
     for r, week in enumerate(weeks):
+        ry0, ry1 = int(top + r * row_h), int(top + (r + 1) * row_h)
+        ev_top = ry0 + u(8) + u(30) + u(6)
+        room = max(0, int((ry1 - u(6) - ev_top) // line_h))
+        spans = place_spans(events_by_day, week, tz)
+        n_lanes = max((sp[3] for sp in spans), default=-1) + 1
+        lanes_shown = min(n_lanes, max(1, room - 1)) if n_lanes else 0
         for c, day in enumerate(week):
-            x0, y0 = int(c * col_w), int(top + r * row_h)
-            x1, y1 = int((c + 1) * col_w), int(top + (r + 1) * row_h)
+            x0, y0 = int(c * col_w), ry0
+            x1, y1 = int((c + 1) * col_w), ry1
             if c < 6:
                 d.line([(x1, y0), (x1, y1)], fill=BLACK, width=1)
             d.line([(x0, y1), (x1, y1)], fill=BLACK, width=1)
@@ -188,10 +266,12 @@ def render_month(sc: Scale, st: UIState, events_by_day: dict[date, list[Event]],
             else:
                 d.text((x0 + pad, ny + u(15)), label, font=fnum if in_month else fnum_other,
                        fill=BLACK if in_month else DARK_GRAY, anchor="lm")
-            ey = ny + u(30) + u(6)
-            evs = events_by_day.get(day, [])
-            room = max(0, int((y1 - u(6) - ey) // line_h))
-            show = evs if len(evs) <= room else evs[: max(0, room - 1)]
+            ey = ev_top + lanes_shown * line_h
+            hidden_spans = sum(1 for sp in spans if sp[3] >= lanes_shown and sp[1] <= c <= sp[2])
+            evs = [e for e in events_by_day.get(day, []) if span_days(e, tz) is None]
+            room_here = room - lanes_shown
+            total = len(evs) + hidden_spans
+            show = evs if total <= room_here else evs[: max(0, room_here - 1)]
             max_w = x1 - x0 - 2 * pad
             for e in show:
                 t, title_s = _event_label(e, short=True)
@@ -202,16 +282,23 @@ def render_month(sc: Scale, st: UIState, events_by_day: dict[date, list[Event]],
                 d.text((x, ey), ellipsize(fev, title_s, x0 + pad + max_w - x), font=fev,
                        fill=BLACK if in_month else DARK_GRAY)
                 ey += line_h
-            if len(show) < len(evs):
-                d.text((x0 + pad, ey), f"+{len(evs) - len(show)} more", font=fmore, fill=BLACK)
+            if len(show) < total:
+                d.text((x0 + pad, ey), f"+{total - len(show)} more", font=fmore, fill=BLACK)
             hits.append(Hit((x0, y0, x1, y1), "open_day", day))
+        for e, c0, c1, lane, starts, ends in spans:
+            if lane >= lanes_shown:
+                continue
+            by = ev_top + lane * line_h
+            bx0 = int(c0 * col_w) + (u(6) if starts else 0)
+            bx1 = int((c1 + 1) * col_w) - (u(6) if ends else 0)
+            _bar(d, sc, (bx0, by, bx1, by + line_h - u(3)), e.title, fev_b, starts, ends)
     _banner(img, d, sc, st)
     return img, hits
 
 
 # ---------------------------------------------------------------- week
 def render_week(sc: Scale, st: UIState, events_by_day: dict[date, list[Event]],
-                week_start: int) -> tuple[Image.Image, list[Hit]]:
+                week_start: int, tz: tzinfo | None = None) -> tuple[Image.Image, list[Hit]]:
     u = sc.u
     img, d = new_canvas(sc)
     hits: list[Hit] = []
@@ -231,6 +318,12 @@ def render_week(sc: Scale, st: UIState, events_by_day: dict[date, list[Event]],
     ftitle = font(u(18))
     fmore = font(u(16), True)
     head_h = u(88)
+    week_days = [start + timedelta(days=i) for i in range(7)]
+    spans = place_spans(events_by_day, week_days, tz)
+    lane_h = u(38)
+    max_lanes = 3
+    n_lanes = min(max_lanes, max((sp[3] for sp in spans), default=-1) + 1)
+    band_h = n_lanes * lane_h + (u(6) if n_lanes else 0)
     for i in range(7):
         day = start + timedelta(days=i)
         x0, x1 = int(i * col_w), int((i + 1) * col_w)
@@ -246,12 +339,16 @@ def render_week(sc: Scale, st: UIState, events_by_day: dict[date, list[Event]],
         if not today:
             d.line([(x0, top + head_h), (x1, top + head_h)], fill=BLACK, width=u(2))
         # Event cards
-        y = top + head_h + u(12)
+        y = top + head_h + u(12) + band_h
         pad = u(12)
         cw = x1 - x0 - 2 * pad
-        evs = events_by_day.get(day, [])
+        evs = [e for e in events_by_day.get(day, []) if span_days(e, tz) is None]
+        hidden = sum(1 for sp in spans if sp[3] >= max_lanes and sp[1] <= i <= sp[2])
+        if hidden:
+            d.text((x0 + pad, y - u(6)), f"+{hidden} more all-day", font=fmore, fill=BLACK)
+            y += u(24)
         for k, e in enumerate(evs):
-            t = "All day" if e.all_day else format_time(e.start)
+            t = "All day" if e.all_day else format_time(e.start.astimezone(tz) if tz else e.start)
             lines = wrap(ftitle, e.title, cw - u(20), 2)
             card_h = u(8) + u(20) + len(lines) * u(22) + u(8) + u(4)
             remaining = len(evs) - k
@@ -266,6 +363,14 @@ def render_week(sc: Scale, st: UIState, events_by_day: dict[date, list[Event]],
                 ty += u(22)
             y += card_h + u(12)
         hits.append(Hit((x0, top, x1, bottom), "open_day", day))
+    fbar = font(u(17), True)
+    for e, c0, c1, lane, starts, ends in spans:
+        if lane >= max_lanes:
+            continue
+        by = top + head_h + u(10) + lane * lane_h
+        bx0 = int(c0 * col_w) + (u(10) if starts else 0)
+        bx1 = int((c1 + 1) * col_w) - (u(10) if ends else 0)
+        _bar(d, sc, (bx0, by, bx1, by + lane_h - u(6)), e.title, fbar, starts, ends)
     d.line([(0, bottom), (sc.width, bottom)], fill=BLACK, width=u(2))
     ff = font(u(16))
     d.text((u(24), bottom + foot_h / 2), "Tap a day to open it and write  ·  Swipe left or right for another week",
@@ -309,7 +414,7 @@ def render_day(sc: Scale, st: UIState, events: list[Event], ink: InkPage,
     if not events:
         d.text((u(24), y), "Nothing yet.", font=fn, fill=DARK_GRAY)
     for k, e in enumerate(events):
-        t = "All day" if e.all_day else format_range(e.start, e.end)
+        t = when_text(e)
         lines = wrap(fx, e.title, px1 - u(48) - u(28), 2)
         h = u(12) + u(22) + len(lines) * u(28) + u(12)
         if y + h > bottom_room:
@@ -443,27 +548,43 @@ def render_review(sc: Scale, st: UIState, draft: Draft, ink: InkPage) -> tuple[I
 
     # When
     d.text((x0, y + u(30)), "When", font=flab, fill=BLACK, anchor="lm")
+    multi = draft.all_day and (draft.end - draft.start) > timedelta(days=1)
     if draft.all_day:
-        when = "All day"
+        last = (draft.end - timedelta(days=1)).date()
+        when = f"{format_days(draft.start.date(), last)}" if multi else "All day"
     else:
         when = format_range(draft.start, draft.end)
     r = (fx, y, fx + u(330), y + u(60))
     _box(d, r, sc, radius=10)
-    d.text((fx + u(18), y + u(30)), when, font=font(u(24), True), fill=BLACK, anchor="lm")
+    fwhen = font(u(24), True)
+    if text_width(fwhen, when) > r[2] - r[0] - u(36):
+        fwhen = font(u(17), True)
+    d.text((fx + u(18), y + u(30)), ellipsize(fwhen, when, r[2] - r[0] - u(36)), font=fwhen,
+           fill=BLACK, anchor="lm")
     bx = r[2] + u(14)
-    for label, action, arg in (("Earlier", "shift", -30), ("Later", "shift", 30),
-                               ("Shorter", "resize", -30), ("Longer", "resize", 30)):
-        if draft.all_day and action in ("shift", "resize"):
-            continue
-        bw = u(104)
-        _button(d, sc, (bx, y + u(6), bx + bw, y + u(54)), label, hits, action, arg, size=18)
-        bx += bw + u(10)
+    if draft.all_day:
+        buttons = (("Day earlier", "shift", -1), ("Day later", "shift", 1),
+                   ("Fewer days", "resize", -1), ("More days", "resize", 1))
+    else:
+        buttons = (("Earlier", "shift", -30), ("Later", "shift", 30),
+                   ("Shorter", "resize", -30), ("Longer", "resize", 30))
+    for label, action, arg in buttons:
+        bw = u(112)
+        _button(d, sc, (bx, y + u(6), bx + bw, y + u(54)), label, hits, action, arg, size=17)
+        bx += bw + u(8)
     ad_label = "Set a time" if draft.all_day else "All day"
-    bw = u(130)
-    _button(d, sc, (bx, y + u(6), bx + bw, y + u(54)), ad_label, hits, "toggle_all_day", size=18)
+    bw = u(120)
+    _button(d, sc, (bx, y + u(6), bx + bw, y + u(54)), ad_label, hits, "toggle_all_day", size=17)
     y += u(60) + u(10)
-    hint = ("No time was written, so it's an all-day event." if draft.all_day and not draft.editing_id
-            else "Earlier and Later move it by 30 minutes; Shorter and Longer change how long it lasts.")
+    if draft.all_day and not multi:
+        hint = ("No time was written, so it's an all-day event. More days makes it span several days."
+                if not draft.editing_id else "More days makes it span several days, like a vacation.")
+    elif draft.all_day:
+        hint = "Day earlier and Day later move it; Fewer days and More days change how many days it covers."
+    elif draft.end <= draft.start:
+        hint = "Just a start time, with no length. Longer gives it an end time."
+    else:
+        hint = "Earlier and Later move it by 30 minutes; Shorter and Longer change how long it lasts."
     d.text((fx, y), hint, font=fsmall, fill=BLACK)
     y += u(40)
 
@@ -511,6 +632,6 @@ def group_by_day(events: list[Event], days: list[date], tz: tzinfo) -> dict[date
     for e in events:
         for dd in days:
             s = datetime(dd.year, dd.month, dd.day, tzinfo=tz)
-            if e.start < s + timedelta(days=1) and e.end > s:
+            if e.start < s + timedelta(days=1) and (e.end > s or e.start >= s):
                 out[dd].append(e)
     return out

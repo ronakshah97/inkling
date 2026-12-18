@@ -81,12 +81,12 @@ class App:
             weeks = screens.month_grid(st.cursor.year, st.cursor.month, ws)
             days = [d for w in weeks for d in w]
             evs = self._events_between(days[0], days[-1] + timedelta(days=1))
-            img, hits = screens.render_month(sc, st, screens.group_by_day(evs, days, self.tz), ws)
+            img, hits = screens.render_month(sc, st, screens.group_by_day(evs, days, self.tz), ws, self.tz)
         elif st.view == View.WEEK:
             start = screens.week_start_of(st.cursor, ws)
             days = [start + timedelta(days=i) for i in range(7)]
             evs = self._events_between(days[0], days[-1] + timedelta(days=1))
-            img, hits = screens.render_week(sc, st, screens.group_by_day(evs, days, self.tz), ws)
+            img, hits = screens.render_week(sc, st, screens.group_by_day(evs, days, self.tz), ws, self.tz)
         elif st.view == View.DAY:
             evs = self.store.on_day(st.cursor, self.tz)
             img, hits = screens.render_day(sc, st, evs, self.ink, self.settings.auto_convert_seconds)
@@ -258,7 +258,7 @@ class App:
             ev = self.store.get(arg)
             if ev is None:
                 return
-            st.draft = Draft(day=st.cursor, title=ev.title, start=ev.start, end=ev.end,
+            st.draft = Draft(day=ev.start.astimezone(self.tz).date(), title=ev.title, start=ev.start, end=ev.end,
                              all_day=ev.all_day, notes=ev.notes, editing_id=ev.id,
                              calendar_id=ev.calendar_id)
             st.view = View.REVIEW
@@ -277,15 +277,23 @@ class App:
             st.draft.notes = st.draft.notes.replace(word, new)
             st.draft.uncertain.pop(word, None)
             self.invalidate()
-        elif action == "shift" and st.draft and not st.draft.all_day:
-            delta = timedelta(minutes=arg)
-            st.draft.start += delta
-            st.draft.end += delta
+        elif action == "shift" and st.draft:
+            dr = st.draft
+            # All-day events move by whole days; timed ones by `arg` minutes.
+            delta = timedelta(days=1 if arg > 0 else -1) if dr.all_day else timedelta(minutes=arg)
+            dr.start += delta
+            dr.end += delta
+            dr.day = dr.start.date()
             self.invalidate()
-        elif action == "resize" and st.draft and not st.draft.all_day:
-            new_end = st.draft.end + timedelta(minutes=arg)
-            if new_end - st.draft.start >= timedelta(minutes=15):
-                st.draft.end = new_end
+        elif action == "resize" and st.draft:
+            dr = st.draft
+            if dr.all_day:
+                new_end = dr.end + timedelta(days=1 if arg > 0 else -1)
+                if new_end - dr.start >= timedelta(days=1):
+                    dr.end = new_end
+            else:
+                # Shorter down to no length at all (just a start time).
+                dr.end = max(dr.start, dr.end + timedelta(minutes=arg))
             self.invalidate()
         elif action == "toggle_all_day" and st.draft:
             dr = st.draft
@@ -295,8 +303,9 @@ class App:
                 dr.start = midnight + timedelta(hours=9)
                 dr.end = dr.start + timedelta(minutes=self.settings.default_event_minutes)
             else:
+                days = max(1, (dr.end.date() - dr.start.date()).days + (1 if dr.end.time() != dr.end.time().min else 0))
                 dr.all_day = True
-                dr.start, dr.end = midnight, midnight + timedelta(days=1)
+                dr.start, dr.end = midnight, midnight + timedelta(days=days)
             self.invalidate()
         elif action == "save":
             self.save_draft()
@@ -365,7 +374,7 @@ class App:
                 if ws and (w in p.title or w in p.notes):
                     uncertain[w] = ws
         editing = st.draft.editing_id if st.draft and st.view == View.DAY else None
-        st.draft = Draft(day=st.cursor, title=p.title, start=p.start, end=p.end,
+        st.draft = Draft(day=p.start.date(), title=p.title, start=p.start, end=p.end,
                          all_day=p.all_day, notes=p.notes, title_alternates=alts,
                          uncertain=uncertain, engine=res.engine, confidence=res.confidence,
                          editing_id=editing,

@@ -146,7 +146,9 @@ class EventStore:
                     r["id"] for r in self._db.execute("SELECT id FROM calendars WHERE visible=0")
                 }
         evs = [self._row_to_event(r) for r in rows]
-        evs = [e for e in evs if e.start < end and e.end > start and e.calendar_id not in hidden]
+        # An event with no length (end == start) counts at its start time.
+        evs = [e for e in evs if e.start < end and (e.end > start or e.start >= start)
+               and e.calendar_id not in hidden]
         evs.sort(key=lambda e: (not e.all_day, e.start, e.title.lower()))
         return evs
 

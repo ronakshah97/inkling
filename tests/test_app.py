@@ -108,10 +108,14 @@ def test_write_convert_review_save_flow(clock):
     dr = app.state.draft
     assert dr.title == "Dentist" and dr.notes == "bring insurance card"
     assert dr.start == datetime(2026, 12, 17, 15, tzinfo=TZ) and not dr.all_day
+    assert dr.end == dr.start  # just a start time, no length
     tap_hit(app, "shift", 30)
     tap_hit(app, "resize", 30)
     assert dr.start.hour == 15 and dr.start.minute == 30
-    assert dr.end - dr.start == timedelta(minutes=90)
+    assert dr.end - dr.start == timedelta(minutes=30)
+    tap_hit(app, "resize", -30)
+    tap_hit(app, "resize", -30)
+    assert dr.end == dr.start  # can't go below no length
     tap_hit(app, "save")
     assert app.state.view == View.MONTH
     assert app.ink.empty  # handwriting cleared
@@ -286,3 +290,80 @@ def test_every_month_renders(clock, month):
     app.state.cursor = date(2027, month, 1)
     app.render()
     assert sum(1 for h in app.hits if h.action == "open_day") in (35, 42, 28)
+
+
+def test_event_with_no_length_saves_and_lists_its_time(clock):
+    from inkling.ui import screens
+
+    app = make_app(clock, ["Call mom 3pm"])
+    tap_hit(app, "open_day", date(2026, 12, 17))
+    write(app)
+    tap_hit(app, "convert")
+    tap_hit(app, "save")
+    [ev] = app.store.on_day(date(2026, 12, 17), TZ)
+    assert ev.end == ev.start and screens.when_text(ev, TZ) == "3:00 PM"
+    # Also found by a query that starts exactly at its time.
+    assert app.store.between(ev.start, ev.start + timedelta(minutes=1)) == [ev]
+    tap_hit(app, "open_day", date(2026, 12, 17))
+    app.render()
+
+
+def test_multi_day_vacation_from_writing(clock):
+    app = make_app(clock, ["Vacation Dec 20-27"])
+    tap_hit(app, "open_day", date(2026, 12, 17))
+    write(app)
+    tap_hit(app, "convert")
+    dr = app.state.draft
+    assert dr.all_day and dr.title == "Vacation" and dr.day == date(2026, 12, 20)
+    assert (dr.end - dr.start).days == 8
+    tap_hit(app, "save")
+    for d in (date(2026, 12, 20), date(2026, 12, 24), date(2026, 12, 27)):
+        assert [e.title for e in app.store.on_day(d, TZ)] == ["Vacation"]
+    assert app.store.on_day(date(2026, 12, 28), TZ) == []
+    app.render()  # month with a bar across two week rows
+    app.state.view = View.WEEK
+    app.state.cursor = date(2026, 12, 22)
+    app.render()
+
+
+def test_more_days_turns_an_all_day_event_into_a_span(clock):
+    app = make_app(clock, ["Grandma visiting"])
+    tap_hit(app, "open_day", date(2026, 12, 4))
+    write(app)
+    tap_hit(app, "convert")
+    dr = app.state.draft
+    tap_hit(app, "resize", 1)
+    tap_hit(app, "resize", 1)
+    assert (dr.end - dr.start).days == 3
+    tap_hit(app, "shift", 1)
+    assert dr.start.date() == date(2026, 12, 5) and dr.day == date(2026, 12, 5)
+    tap_hit(app, "resize", -1)
+    tap_hit(app, "resize", -1)
+    tap_hit(app, "resize", -1)
+    assert (dr.end - dr.start).days == 1  # never below one day
+    tap_hit(app, "resize", 1)
+    tap_hit(app, "save")
+    assert [e.title for e in app.store.on_day(date(2026, 12, 6), TZ)] == ["Grandma visiting"]
+
+
+def test_month_bars_lanes_and_overflow():
+    from inkling.ui import screens
+
+    def ev(title, d0, d1, all_day=True):
+        return Event(title, datetime(2026, 12, d0, tzinfo=TZ), datetime(2026, 12, d1, tzinfo=TZ), all_day=all_day)
+
+    days = [date(2026, 12, 13) + timedelta(days=i) for i in range(7)]  # Sun 13 .. Sat 19
+    a = ev("Vacation", 15, 22)       # Tue 15 .. Mon 21: runs past this row
+    b = ev("Conference", 16, 18)     # Wed 16 .. Thu 17: overlaps a, so a second lane
+    c = ev("Trip", 18, 20)           # Fri 18 .. Sat 19: fits next to b
+    one = ev("Pay rent", 14, 15)     # one day: not a bar
+    by_day = screens.group_by_day([a, b, c, one], days, TZ)
+    placed = {e.title: (c0, c1, lane, s, en) for e, c0, c1, lane, s, en in screens.place_spans(by_day, days, TZ)}
+    assert placed == {"Vacation": (2, 6, 0, True, False), "Conference": (3, 4, 1, True, True),
+                      "Trip": (5, 6, 1, True, True)}
+    # Overnight party is not a bar; a 2-day timed conference is.
+    party = Event("Party", datetime(2026, 12, 18, 21, tzinfo=TZ), datetime(2026, 12, 19, 1, tzinfo=TZ))
+    conf = Event("Summit", datetime(2026, 12, 14, 9, tzinfo=TZ), datetime(2026, 12, 16, 17, tzinfo=TZ))
+    assert screens.span_days(party, TZ) is None
+    assert screens.span_days(conf, TZ) == (date(2026, 12, 14), date(2026, 12, 16))
+    assert screens.when_text(a, TZ) == "All day · Dec 15 – 21"

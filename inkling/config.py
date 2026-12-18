@@ -24,8 +24,9 @@ timezone = ""
 
 # Seconds without the pen touching before writing converts on its own (0 = off)
 auto_convert_seconds = 1.5
-# Length of an event when only a start time is written
-default_event_minutes = 60
+# Length of an event when only a start time is written (0 = no length: it
+# shows as just "3:00 PM"; tap Longer on the review screen to give it one)
+default_event_minutes = 0
 
 # Handwriting recognition: "hybrid" (on-device first, cloud when unsure),
 # "local", "cloud", or "demo" (simulator only; asks for text in the terminal)
@@ -48,7 +49,7 @@ class Settings:
     week_start: str = "sunday"
     timezone: str = ""
     auto_convert_seconds: float = 1.5
-    default_event_minutes: int = 60
+    default_event_minutes: int = 0
     recognizer: str = "hybrid"
     cloud_threshold: float = 0.80
     sync_minutes: float = 5

@@ -96,7 +96,7 @@ def test_cli_screens(tmp_path):
 
     assert main(["screens", str(tmp_path)]) == 0
     names = sorted(p.name for p in tmp_path.iterdir())
-    assert names[0] == "1-month.png" and len(names) == 6
+    assert names[0] == "1-month.png" and len(names) == 8
 
 
 def test_cli_init_writes_config(tmp_path, monkeypatch):
