@@ -61,6 +61,12 @@ class TrOCRRecognizer:
                 except ImportError as e:
                     raise RecognitionError("Install inkling[local] for on-device recognition") from e
                 log.info("loading %s", self.model_name)
+                # The model loads fine, but transformers prints a weights report
+                # (an unused pooler layer listed as MISSING) and a progress bar.
+                from transformers.utils import logging as hf_logging
+
+                hf_logging.set_verbosity_error()
+                hf_logging.disable_progress_bar()
                 processor = TrOCRProcessor.from_pretrained(self.model_name)
                 model = VisionEncoderDecoderModel.from_pretrained(self.model_name)
                 model.eval()
