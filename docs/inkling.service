@@ -1,0 +1,17 @@
+# systemd user service: copy to ~/.config/systemd/user/inkling.service
+[Unit]
+Description=Inkling handwritten calendar
+After=graphical-session.target network-online.target
+
+[Service]
+# The simulator window needs the desktop session. With the Modos panel, use
+# --display modos and these two lines can go.
+Environment=DISPLAY=:0
+Environment=WAYLAND_DISPLAY=wayland-1
+# Environment=ANTHROPIC_API_KEY=...   (or run `ant auth login` once instead)
+ExecStart=%h/inkling/.venv/bin/inkling run --input huion
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
