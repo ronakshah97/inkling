@@ -44,6 +44,10 @@ async function flush(){
   try{await fetch(`/input?k=${encodeURIComponent(key)}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({s,e:batch.map(q=>q.ev)})});sentSeq=s}
   catch(e){say("Lost the connection to Inkling. Is it still running?",true)}
   sending=false;if(queue.length)setTimeout(flush,0)}
+// iPadOS Scribble and Safari's gestures swallow Apple Pencil strokes unless touch events are cancelled
+// (WebKit bug 217430). Taps still arrive as pointer events, so cancelling these loses nothing.
+for(const t of ["touchstart","touchmove","touchend"])document.addEventListener(t,e=>{if(e.cancelable)e.preventDefault()},{passive:false});
+for(const t of ["gesturestart","gesturechange","selectstart","contextmenu","dblclick"])document.addEventListener(t,e=>e.preventDefault(),{passive:false});
 cv.addEventListener("pointerdown",e=>{
   if(e.pointerType==="pen")penSeen=true;
   if(penSeen&&e.pointerType==="touch")return;  // the Pencil is in use: ignore your palm
